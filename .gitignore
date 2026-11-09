@@ -14,3 +14,10 @@ game/vendor/
 
 # task review screenshots of the -Screenshots run (the committed set is the folder itself)
 docs/superpowers/debug-scene-screenshots/review/
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*
