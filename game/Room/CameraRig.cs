@@ -46,6 +46,7 @@ public partial class CameraRig : Node3D
 
     /// <summary>The node the camera follows (its feet are the frame centre).</summary>
     public Node3D? Target { get; set; }
+    public Vector3 FramingOffset { get; set; }
 
     /// <summary>Width / height of the frame; 16:9 until the viewport has a size.</summary>
     public float Aspect
@@ -93,7 +94,7 @@ public partial class CameraRig : Node3D
     /// <summary>Moves the rig onto the target now (also done every frame).</summary>
     public void Follow()
     {
-        if (Target != null) Position = Target.Position;
+        if (Target != null) Position = Target.Position + FramingOffset;
         if (_zoom < MinZoom || _zoom > MaxZoom) Zoom = _zoom; // the window aspect changed
     }
 

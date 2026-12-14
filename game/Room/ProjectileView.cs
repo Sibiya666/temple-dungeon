@@ -239,7 +239,7 @@ public sealed partial class EffectLayer : Node3D
         {
             if (_paused == value) return;
             _paused = value;
-            foreach (var p in FindChildren("*", nameof(GpuParticles3D), true, false).OfType<GpuParticles3D>()) p.SpeedScale = value ? 0 : 1;
+            foreach (var p in FindChildren("*", "GPUParticles3D", true, false).OfType<GpuParticles3D>()) p.SpeedScale = value ? 0 : 1;
         }
     }
 
@@ -262,7 +262,7 @@ public sealed partial class EffectLayer : Node3D
         AddChild(effect);
         _active.Add(effect);
         if (_paused)
-            foreach (var p in effect.FindChildren("*", nameof(GpuParticles3D), true, false).OfType<GpuParticles3D>()) p.SpeedScale = 0;
+            foreach (var p in effect.FindChildren("*", "GPUParticles3D", true, false).OfType<GpuParticles3D>()) p.SpeedScale = 0;
         return effect;
     }
 
@@ -274,6 +274,36 @@ public sealed partial class EffectLayer : Node3D
     }
 
     // ---------- effects ----------
+
+    /// <summary>A brief, tapered arc connecting a melee contact to the Ronin's swing.</summary>
+    public void Sweep(Vector3 feet, Vector3 contact, EffectKind kind)
+    {
+        var delta = (contact - feet) with { Y = 0 };
+        if (delta.LengthSquared() < .01f || delta.Length() > 3.2f) return;
+        var reach = Mathf.Max(1f, delta.Length() - .22f);
+        var centre = feet + Vector3.Up * 1.03f;
+        var mesh = new ImmediateMesh();
+        var edge = Halo(DamageVisuals.Core(kind), .58f, cullDisabled: true);
+        var effect = new TweenEffect(.21, t =>
+        {
+            mesh.ClearSurfaces();
+            mesh.SurfaceBegin(Mesh.PrimitiveType.TriangleStrip, edge);
+            for (int i = 0; i <= 20; i++)
+            {
+                float fraction = i / 20f;
+                float angle = (fraction - .5f) * 1.75f + .94f * t;
+                var radial = delta.Normalized().Rotated(Vector3.Up, angle);
+                var at = centre + radial * reach - Vector3.Up * (.34f * angle);
+                float width = .17f * Mathf.Sin(Mathf.Pi * fraction) * (1 - t);
+                mesh.SurfaceAddVertex(at);
+                mesh.SurfaceAddVertex(at - radial * width + Vector3.Up * (.4f * width));
+            }
+            mesh.SurfaceEnd();
+        });
+        effect.AddChild(new MeshInstance3D { Mesh = mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        Add(effect);
+        effect.Step(0);
+    }
 
     public ProjectileView Projectile(EffectKind kind, Vector3 from, Vector3 to, double flightSec)
     {

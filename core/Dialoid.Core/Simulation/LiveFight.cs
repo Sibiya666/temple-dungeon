@@ -22,7 +22,11 @@ public sealed class LiveFight
     private const double Eps = 1e-9;
 
     private readonly CombatEngine _engine;
+    private readonly bool _encounter;
     private readonly PlayerCommands _commands = new();
+
+    /// <summary>True after the last enemy or the hero has died.</summary>
+    public bool IsOver => _engine.IsOver;
 
     /// <summary>A live fight's log never stops; it keeps this many recent events (up to twice as many) for <see cref="Snapshot"/>
     /// and as many undrained ones for <see cref="DrainEvents"/>, so an endless fight uses bounded memory.</summary>
@@ -60,12 +64,13 @@ public sealed class LiveFight
     internal LiveFight(FightSetup setup, LiveFightConfig config)
     {
         Setup = setup;
-        var life = config.InfiniteLife && setup.Dummy.Immortal
+        _encounter = config.EncounterLife.HasValue;
+        var life = !_encounter && config.InfiniteLife && setup.Dummy.Immortal
                    && setup.Data.Dummies.TryGetValue(ImmortalStandInDummyId, out var standIn) && !standIn.Immortal
-            ? standIn.LifePerTarget
+            ? standIn.LifePerTarget * Growth.Gear(setup.Build.Level)
             : (double?)null;
-        _engine = setup.Engine(ToSimConfig(config), config.InfiniteLife, log: SimLog.Rolling(LogKeep), damageKeep: DamageKeep,
-            lifePerTarget: life);
+        _engine = setup.Engine(ToSimConfig(config), config.InfiniteLife && !_encounter, log: SimLog.Rolling(LogKeep),
+            damageKeep: DamageKeep, absoluteLife: config.EncounterLife ?? life);
         Slots = setup.Skills.Select((s, i) => Describe(i + 1, s)).ToList();
     }
 
@@ -86,6 +91,11 @@ public sealed class LiveFight
     public static LiveFight? Start(GameData data, MechanicRegistry mechanics, Build build, LiveFightConfig config,
         out IReadOnlyList<RuleViolation> violations)
     {
+        if (config.EncounterLife is { } hp && (!double.IsFinite(hp) || hp <= 0))
+        {
+            violations = [new RuleViolation("invalid_sim_config", "Здоровье противника должно быть конечным и положительным")];
+            return null;
+        }
         var setup = FightSetup.Prepare(data, mechanics, build, ToSimConfig(config), out violations);
         return setup == null ? null : new LiveFight(setup, config);
     }
@@ -93,7 +103,15 @@ public sealed class LiveFight
     // The dummy never attacks back in the training room, so the fight is never in defensive mode and DurationSec only has to
     // pass the simulator's config checks: a live fight lasts as long as the game layer keeps stepping it.
     private static SimConfig ToSimConfig(LiveFightConfig c) =>
-        new(c.DummyId, c.Mode, c.Seed, StepSec: StepSec, PackSizeOverride: c.PackSizeOverride);
+        new(c.DummyId, c.Mode, c.Seed, StepSec: StepSec, PackSizeOverride: c.EncounterLife.HasValue ? 1 : c.PackSizeOverride);
+
+    /// <summary>Resolve a telegraphed physical hit at the current step boundary. Damage is before defenses, already scaled.</summary>
+    public void EnemyStrike(double damage)
+    {
+        if (!_encounter || IsOver || !double.IsFinite(damage) || damage <= 0) return;
+        _state = null;
+        _engine.EnemyStrike(damage);
+    }
 
     /// <summary>Tags of the compiled skill in a slot (1-based; tree nodes may change them), or null for an empty slot.</summary>
     public TagSet? CompiledTags(int slot) => SkillAt(slot)?.Tags;
@@ -215,18 +233,19 @@ public sealed class LiveFight
         var targets = new List<IReadOnlyList<TimedEffect>>(s.Targets.Count);
         foreach (var t in s.Targets) targets.Add(TargetEffects(t));
 
-        return new LiveState(now, s.Resource, s.ResourceMax, s.Life, cooldowns, buffs, IsBusy, s.ChannelSkillId, ailments.ToList())
+        return new LiveState(now, s.Resource, s.ResourceMax, s.Life, cooldowns, buffs, !IsOver && IsBusy,
+            IsOver ? null : s.ChannelSkillId, ailments.ToList())
         {
             LifeMax = s.LifeMax,
             ResourceId = Setup.Character.Class.Resource.Id,
-            BusyLeft = Math.Max(0, s.BusyUntil - now),
-            QueuedSlot = SlotOf(_commands.Pressed),
-            HeldSlot = SlotOf(_commands.Held),
+            BusyLeft = IsOver ? 0 : Math.Max(0, s.BusyUntil - now),
+            QueuedSlot = IsOver ? null : SlotOf(_commands.Pressed),
+            HeldSlot = IsOver ? null : SlotOf(_commands.Held),
             CostBySlot = costs,
             ResourceShortSlots = shortSlots,
             HeroEffects = hero,
             TargetEffects = targets,
-            TargetLife = s.Targets.Select(t => t.Life).ToList(),
+            TargetLife = s.Targets.Select((t, i) => s.IsAlive(i) ? t.Life : 0).ToList(),
             TargetLifeMax = s.Targets.Select(t => t.MaxLife).ToList(),
         };
     }
@@ -254,8 +273,8 @@ public sealed class LiveFight
     }
 
     /// <summary>
-    /// The fight's result so far (the simulator's <see cref="SimResult"/>, over <see cref="LiveState.Time"/>). The dummy never attacks
-    /// in a live fight, so TimeToDeath is always null. Its Log holds only the most recent events (see <see cref="LogKeep"/>);
+    /// The fight's result so far (the simulator's <see cref="SimResult"/>, over <see cref="LiveState.Time"/>).
+    /// Its Log holds only the most recent events (see <see cref="LogKeep"/>);
     /// the damage totals cover the whole fight.
     /// </summary>
     public SimResult Snapshot() => _engine.Result();

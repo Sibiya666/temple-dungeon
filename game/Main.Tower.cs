@@ -16,8 +16,10 @@ public partial class Main
         board.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         board.Setup(DataDirectory!);
         board.CloseRequested += CloseTowerBoard;
+        board.BelfryRequested += ToggleBelfry;
         Bar!.AddTowerButton(ToggleTowerBoard);
         if (OS.GetCmdlineUserArgs().Contains("--tower-board")) OpenTowerBoard();
+        if (OS.GetCmdlineUserArgs().Contains("--belfry")) Callable.From(ToggleBelfry).CallDeferred();
     }
 
     public void ToggleTowerBoard()
@@ -51,6 +53,11 @@ public partial class Main
 
     public override void _Input(InputEvent input)
     {
+        if (HandleBelfryInput(input))
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if (input is InputEventKey { Pressed: true, Echo: false } key)
         {
             if (key.PhysicalKeycode == Key.F6 || key.Keycode == Key.F6)

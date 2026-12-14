@@ -12,6 +12,8 @@ public static class RoomHudTheme
     public static readonly Color Stone = new("0c1114");
     private const string Root = "res://Ui/Art/";
 
+    public static readonly Color MutedText = new("9baeb3");
+
     /// <summary>Each call returns a separate mutable style; no component shares focus state.</summary>
     public static StyleBoxTexture Panel(float margin = 8) => Frame("stone-frame.svg", margin);
     public static StyleBoxTexture Border() => Frame("bronze-border.svg", 0);

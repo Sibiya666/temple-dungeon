@@ -57,6 +57,8 @@ public partial class DummyView : Node3D
     public IReadOnlyList<Figure> Figures => _figures;
     public int FigureCount => _figures.Count;
     public string CharacterId { get; private set; } = "";
+    public string? EncounterName { get; private set; }
+    public bool WindingUp { get; set; }
 
     /// <summary>The first figure's model (the only one but on «Рой»).</summary>
     public CharacterModel MainModel => _figures[0].Model;
@@ -162,9 +164,13 @@ public partial class DummyView : Node3D
     }
 
     /// <summary>Rebuilds the figures for another preset (the fight restarts in the core separately).</summary>
-    public void SetPreset(string presetId)
+    public void SetPreset(string presetId, string? monster = null, string? title = null)
     {
-        foreach (var f in _figures) f.Root.QueueFree();
+        foreach (var f in _figures)
+        {
+            f.Body.CollisionLayer = 0;
+            f.Root.QueueFree();
+        }
         _figures.Clear();
         Runes?.QueueFree();
         Runes = null;
@@ -172,7 +178,16 @@ public partial class DummyView : Node3D
         Ring.Visible = false;
 
         PresetId = presetId;
+        EncounterName = title;
+        WindingUp = false;
+        Visible = true;
         var (character, radius, count, runes) = Look(presetId);
+        if (monster != null)
+        {
+            character = monster;
+            radius = monster == "warden" ? .85f : .52f;
+            runes = false;
+        }
         CharacterId = character;
         for (int i = 0; i < count; i++)
         {

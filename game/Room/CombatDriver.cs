@@ -102,6 +102,7 @@ public partial class CombatDriver : Node
 
     /// <summary>An extra hook: true when the interface owns the keys now; a focused text field always blocks.</summary>
     public Func<bool>? InputBlocked { get; set; }
+    internal Func<bool>? EncounterReach { get; set; }
 
     /// <summary>Moves where a floating number starts (the combat screen lifts it above the dummy plate, which would cover it).</summary>
     public Func<Vector3, Vector3>? NumberLift { get; set; }
@@ -166,6 +167,7 @@ public partial class CombatDriver : Node
         _lastFightTime = fightTime;
         SyncDummy();
         if (KeysBlocked()) ReleaseAll(); // focus moved to a text field or a window
+        if (EncounterReach?.Invoke() == false && _channelSlot is { } held) ReleaseSlot(held);
         Training.UpdateReach(HeroDistance(), TargetOnScreen());
         Training.Advance(delta); // the real frame time: hit-stop never slows the fight
         Advanced += delta;
@@ -203,6 +205,12 @@ public partial class CombatDriver : Node
     /// <summary>Key N down: <see cref="TrainingRoom.Press"/>, or <see cref="TrainingRoom.StartChannel"/> for a channel skill.</summary>
     public PressResult PressSlot(int slot)
     {
+        if (!Dummy.Visible) return new(false, false, PressRefusal.FightOver, null);
+        if (EncounterReach?.Invoke() == false)
+        {
+            Hero.ShowRefusal("Вернитесь в зал");
+            return new(false, false, PressRefusal.TargetNotVisible, null);
+        }
         var info = slot >= 1 && slot <= Training.Slots.Count ? Training.Slots[slot - 1] : null;
         if (info is { IsChannel: true })
         {
@@ -210,7 +218,11 @@ public partial class CombatDriver : Node
             if (r.Accepted) _channelSlot = slot;
             return r;
         }
-        return Training.Press(slot, HeroDistance(), TargetOnScreen());
+        var result = Training.Press(slot, HeroDistance(), TargetOnScreen());
+        // The queued press survives a tap shorter than a simulation tick. Holding then repeats it.
+        if (Dummy.EncounterName != null && (result.Accepted || result.Refusal is PressRefusal.Busy or PressRefusal.Cooldown)
+            && Training.StartChannel(slot, HeroDistance(), TargetOnScreen()).Accepted) _channelSlot = slot;
+        return result;
     }
 
     /// <summary>Key N up: releases the channel held by that key.</summary>
@@ -225,12 +237,21 @@ public partial class CombatDriver : Node
     public void SetDummy(string presetId)
     {
         Training.SetDummy(presetId);
-        SyncDummy();
+        SyncDummy(force: Dummy.EncounterName != null);
     }
 
-    private void SyncDummy()
+    public void StartEncounter(string preset, string monster, string title, double life)
     {
-        if (Dummy.PresetId == Training.DummyId) return;
+        ReleaseAll();
+        Training.StartEncounter(preset, life);
+        Dummy.SetPreset(preset, monster, title);
+        SelectedTarget = LastHitFigure = null;
+        ResetVisuals();
+    }
+
+    private void SyncDummy(bool force = false)
+    {
+        if (!force && Dummy.PresetId == Training.DummyId) return;
         Dummy.SetPreset(Training.DummyId);
         SelectedTarget = null;
         LastHitFigure = null;
@@ -348,6 +369,8 @@ public partial class CombatDriver : Node
         var to = Dummy.HitPoint(target);
         if (u.Visual is UseVisual.Melee or UseVisual.Instant)
         {
+            if (Dummy.EncounterName != null && u.Visual == UseVisual.Melee && !u.Channel && u.Hits.Count > 0)
+                Effects.Sweep(Hero.Position, to, u.Kind);
             Deliver(u);
             return;
         }
@@ -406,7 +429,7 @@ public partial class CombatDriver : Node
         if (!HoldRing) Dummy.MarkTarget(target);
         LastHitFigure = Dummy.FigureOf(target);
         Dummy.Flash(Effects, target, kind, hit.IsCrit, hit.IsDot);
-        if (!hit.IsDot && !channel) Dummy.React(target, _visualTime);
+        if (!hit.IsDot && !channel && !Dummy.WindingUp) Dummy.React(target, _visualTime);
         // Tick numbers start lower than hit numbers so the two streams do not cover each other.
         if (hit.Amount > 0) Numbers.Show(Lift(Dummy.HitPoint(target) + new Vector3(0, hit.IsDot ? 0.05f : 0.6f, 0)), hit.Amount, kind, hit.IsCrit, hit.IsDot);
         LastShownHit = hit;
@@ -620,6 +643,7 @@ public partial class CombatDriver : Node
     /// <summary>The dummy figure under a point of the room's screen (the room viewport's pixels), or null.</summary>
     public int? FigureAt(Vector2 screen)
     {
+        if (!Dummy.Visible) return null;
         var camera = Room.CameraRig.Camera;
         if (!camera.IsInsideTree()) return null;
         return Dummy.Pick(camera.ProjectRayOrigin(screen), camera.ProjectRayNormal(screen));
@@ -668,6 +692,7 @@ public partial class CombatDriver : Node
     /// <summary>Walks to the given figure until well inside melee reach.</summary>
     public void ApproachDummy(int target)
     {
+        if (!Dummy.Visible) return;
         var feet = Dummy.TargetPosition(target);
         var away = new Vector3(Hero.Position.X - feet.X, 0, Hero.Position.Z - feet.Z);
         if (away.LengthSquared() < 1e-4f) away = new Vector3(1, 0, 1);
@@ -682,6 +707,7 @@ public partial class CombatDriver : Node
         var dir = camera.ProjectRayNormal(screen);
         if (dir.Y > -1e-4f) return null;
         var p = origin + dir * (-origin.Y / dir.Y);
+        if (Dummy.EncounterName != null) return p;
         return new Vector3(Mathf.Clamp(p.X, -RoomView.HalfX + 0.5f, RoomView.HalfX - 0.5f), 0, Mathf.Clamp(p.Z, -RoomView.HalfZ + 0.5f, RoomView.HalfZ - 0.5f));
     }
 
