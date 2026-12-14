@@ -195,6 +195,34 @@ public class ActivityInventoryTests
     }
 
     [Fact]
+    public void Repeated_install_and_remove_preserve_each_modified_instance_of_the_same_type()
+    {
+        var inventory = new ActivityInventory(Data);
+        inventory.Add("trial", 5, 2);
+        var stack = Assert.Single(inventory.Groups(5)).Id;
+        var wallet = Wallet();
+        Assert.Equal(TowerRefusal.None, inventory.ApplyToInventory(stack, "imbue", wallet, out var first));
+        Assert.Equal(TowerRefusal.None, inventory.ApplyToInventory(stack, "imbue", wallet, out var second));
+        var original = inventory.Groups(5).ToDictionary(g => g.Id, g => Snapshot(g));
+        var assembly = Assembly();
+        Assert.Equal(TowerRefusal.None, inventory.TryInstall(assembly, 1, first!));
+        Assert.Equal(TowerRefusal.None, inventory.TryInstall(assembly, 1, second!));
+        var installed = Snapshot(assembly.Spec);
+
+        Assert.Equal(TowerRefusal.EmptySlot, inventory.TryInstall(assembly, 1, second!));
+        Assert.Equal(installed, Snapshot(assembly.Spec));
+        Assert.Equal(original[first!], Snapshot(Assert.Single(inventory.Groups(5))));
+
+        Assert.Equal(TowerRefusal.None, inventory.Remove(assembly, 1));
+        Assert.Equal(TowerRefusal.EmptySlot, inventory.Remove(assembly, 1));
+        Assert.Null(assembly.Spec.Floors[1].TypeId);
+        var returned = inventory.Groups(5).ToDictionary(g => g.Id, g => Snapshot(g));
+        Assert.Equal(original.Count, returned.Count);
+        Assert.Equal(original[first!], returned[first!]);
+        Assert.Equal(original[second!], returned[second!]);
+    }
+
+    [Fact]
     public void Successful_inventory_craft_splits_only_one_and_clear_never_restacks()
     {
         var inventory = new ActivityInventory(Data);

@@ -11,10 +11,194 @@ public sealed partial class SelfTest
     {
         if (_screenshotDir == null || DisplayServer.GetName() == "headless") return;
         Directory.CreateDirectory(_screenshotDir);
-        _main.GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_screenshotDir, name));
+        var result = _main.GetViewport().GetTexture().GetImage().SavePng(Path.Combine(_screenshotDir, name));
+        Check(result == Error.Ok, $"Не удалось сохранить кадр {name}: {result}");
     }
+    private async Task ActivityBoardInput(string device, int rank)
+    {
+        var board = _main.TowerBoard!;
+        var viewport = _main.GetViewport();
+        var window = _main.GetTree().Root;
+        var previousSize = window.Size;
+        var previousRank = board.Assembly!.Spec.Rank;
+        void KeyTap(Key key)
+        {
+            foreach (bool pressed in new[] { true, false })
+                viewport.PushInput(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = pressed }, true);
+        }
+        void PadTap(JoyButton button)
+        {
+            foreach (bool pressed in new[] { true, false })
+                viewport.PushInput(new InputEventJoypadButton { ButtonIndex = button, Pressed = pressed }, true);
+        }
+        void MouseTap(MouseButton button, Vector2 point)
+        {
+            foreach (bool pressed in new[] { true, false })
+                viewport.PushInput(new InputEventMouseButton { Position = point, GlobalPosition = point, ButtonIndex = button, Pressed = pressed }, true);
+        }
+        // Recompute after each press because focus following scrolls each column independently.
+        JoyButton? NextDirection(Control start, Control target)
+        {
+            var pending = new Queue<(Control Control, JoyButton? First)>();
+            pending.Enqueue((start, null));
+            var visited = new HashSet<Control> { start };
+            while (pending.TryDequeue(out var current))
+            {
+                foreach (var (side, button) in new[] { (Side.Right, JoyButton.DpadRight), (Side.Bottom, JoyButton.DpadDown),
+                    (Side.Left, JoyButton.DpadLeft), (Side.Top, JoyButton.DpadUp) })
+                {
+                    var next = current.Control.FindValidFocusNeighbor(side);
+                    if (next == null || !board.IsAncestorOf(next) || !visited.Add(next)) continue;
+                    var first = current.First ?? button;
+                    if (next == target) return first;
+                    pending.Enqueue((next, first));
+                }
+            }
+            return null;
+        }
+        async Task Activate(Button button)
+        {
+            Check(!button.Disabled, $"{device}: действие {button.Name} недоступно");
+            if (device == "mouse")
+            {
+                Node? ancestor = button.GetParent();
+                while (ancestor is not ScrollContainer && ancestor != null) ancestor = ancestor.GetParent();
+                var rect = ((ScrollContainer)ancestor!).GetGlobalRect();
+                for (int i = 0; !rect.HasPoint(button.GetGlobalRect().GetCenter()) && i < 30; i++)
+                {
+                    MouseTap(button.GetGlobalRect().GetCenter().Y < rect.Position.Y ? MouseButton.WheelUp : MouseButton.WheelDown, rect.GetCenter());
+                    await NextFrame();
+                }
+                Check(rect.HasPoint(button.GetGlobalRect().GetCenter()), $"мышь не достигла {button.Name}");
+                MouseTap(MouseButton.Left, button.GetGlobalRect().GetCenter());
+            }
+            else if (device == "keyboard")
+            {
+                var visited = new HashSet<Control>();
+                while (!button.HasFocus() && viewport.GuiGetFocusOwner() is { } focus && visited.Add(focus))
+                {
+                    KeyTap(Key.Tab);
+                    await NextFrame();
+                }
+                Check(button.HasFocus(), $"Tab не достиг {button.Name}");
+                KeyTap(Key.Enter);
+            }
+            else
+            {
+                int limit = board.FindChildren("*", "Control", true, false).Count;
+                for (int i = 0; !button.HasFocus() && i < limit; i++)
+                {
+                    var focus = viewport.GuiGetFocusOwner();
+                    var direction = focus == null ? null : NextDirection(focus, button);
+                    Check(direction.HasValue, $"D-pad: нет пути от {focus?.Name} до {button.Name}");
+                    PadTap(direction!.Value);
+                    await Settle();
+                }
+                Check(button.HasFocus(), $"D-pad не достиг {button.Name}");
+                PadTap(JoyButton.A);
+            }
+            await Settle();
+        }
+        Button Find(string name) => (Button)board.FindChild(name, true, false)!;
+        try
+        {
+            window.Size = new Vector2I(1280, 720);
+            board.SwitchRank(rank);
+            board.SelectFloor(null);
+            KeyTap(Key.F6);
+            await Settle();
+            Check(_main.IsTowerOpen && board.Size.IsEqualApprox(new Vector2(1280, 720)), $"{device}: доска F6 не открыта в 720p");
+            var grid = (GridContainer)board.FindChild("ActivityGrid", true, false)!;
+            var nodes = grid.GetChildren().OfType<Button>().ToArray();
+            var node = nodes[1];
+            await Activate(node);
+            var group = board.Inventory!.Groups(rank).Single(g => g.Id == board.SelectedInventoryId);
+            var typeName = board.Data!.FloorType(group.TypeId).Name;
+            var description = (Label)board.FindChild("ActivityDescription", true, false)!;
+            Check(board.InventoryTarget && description.Text.Contains(typeName, StringComparison.Ordinal), "нет описания выбранной активности");
+            Check(node.GetNode<Label>("Type").Text == typeName && node.GetNode<Label>("Rank").Text.Contains(rank.ToString(), StringComparison.Ordinal) &&
+                node.GetNode<Label>("Count").Text == group.Count.ToString(), "карточка не показывает тип, ранг или количество");
+            CaptureTower("activity-selected-" + device + "-720.png");
+            await Activate(Find("Floor_1"));
+            Check(board.SelectedFloor == 1 && !board.InventoryTarget, "не выбран этаж 2");
+            await Activate(Find("InstallActivity"));
+            Check(board.Assembly!.Spec.Floors[1].TypeId == group.TypeId && node.GetNode<Label>("Count").Text == (group.Count - 1).ToString(), "установка не перенесла один экземпляр");
+            CaptureTower("activity-installed-" + device + "-720.png");
+            await Activate(Find("RemoveActivity"));
+            Check(board.Assembly.Spec.Floors[1].TypeId == null && node.GetNode<Label>("Count").Text == group.Count.ToString(), "снятие не вернуло один экземпляр");
+        }
+        finally
+        {
+            _main.CloseTowerBoard();
+            board.SwitchRank(previousRank);
+            window.Size = previousSize;
+            Dialoid.Game.Input.InputDevice.Instance!.Set(Dialoid.Game.Input.InputKind.KeyboardMouse);
+            await Settle();
+        }
+    }
+
     private IEnumerable<Step> TowerSteps()
     {
+        yield return new Step("tower.focus-contained", async () =>
+        {
+            var board = _main.TowerBoard!;
+            var viewport = _main.GetViewport();
+            var window = _main.GetTree().Root;
+            var previousSize = window.Size;
+            try
+            {
+                window.Size = new Vector2I(1280, 720);
+                _main.OpenTowerBoard();
+                await Settle();
+                var start = viewport.GuiGetFocusOwner()!;
+                var forward = new HashSet<Control>();
+                foreach (bool reverse in new[] { false, true })
+                {
+                    var visited = new HashSet<Control>();
+                    var current = start;
+                    do
+                    {
+                        Check(visited.Add(current!), "Цикл Tab замкнулся до исходной кнопки");
+                        foreach (bool pressed in new[] { true, false })
+                            viewport.PushInput(new InputEventKey { Keycode = Key.Tab, PhysicalKeycode = Key.Tab,
+                                ShiftPressed = reverse, Pressed = pressed }, true);
+                        await NextFrame();
+                        current = viewport.GuiGetFocusOwner()!;
+                        Check(current != null && board.IsAncestorOf(current),
+                            $"{(reverse ? "Shift+Tab" : "Tab")} покинул доску на шаге {visited.Count}: {current?.Name}");
+                    } while (current != start);
+                    if (reverse) Check(visited.SetEquals(forward), "Shift+Tab пропустил доступные элементы доски");
+                    else forward = visited;
+                }
+                foreach (var name in new[] { "ActivityGrid", "Floor_0", "CurrencyGrid" })
+                {
+                    var control = board.FindChild(name, true, false)!;
+                    Check(forward.Any(f => f == control || control.IsAncestorOf(f)), $"Tab пропустил {name}");
+                }
+                // Start at every tab stop to cover each outer edge and scroll position.
+                foreach (var control in forward)
+                foreach (var arrow in new[] { JoyButton.DpadLeft, JoyButton.DpadRight, JoyButton.DpadUp, JoyButton.DpadDown })
+                {
+                    control.GrabFocus();
+                    await Settle();
+                    foreach (bool pressed in new[] { true, false })
+                        viewport.PushInput(new InputEventJoypadButton { ButtonIndex = arrow, Pressed = pressed }, true);
+                    await NextFrame();
+                    var focus = viewport.GuiGetFocusOwner();
+                    Check(focus != null && board.IsAncestorOf(focus), $"{arrow} покинул доску с {control.Name}: {focus?.Name}");
+                }
+            }
+            finally
+            {
+                _main.CloseTowerBoard();
+                window.Size = previousSize;
+                Dialoid.Game.Input.InputDevice.Instance!.Set(Dialoid.Game.Input.InputKind.KeyboardMouse);
+                await Settle();
+            }
+        });
+        yield return new Step("tower.activity-input-mouse", () => ActivityBoardInput("mouse", 8));
+        yield return new Step("tower.activity-input-keyboard", () => ActivityBoardInput("keyboard", 9));
+        yield return new Step("tower.activity-input-gamepad", () => ActivityBoardInput("gamepad", 10));
         foreach (string gridName in new[] { "ActivityGrid", "CurrencyGrid" })
             yield return new Step("tower.wheel-" + gridName, async () =>
             {

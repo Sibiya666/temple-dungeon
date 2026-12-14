@@ -8,10 +8,18 @@ using Godot;
 
 namespace Dialoid.Game.Ui.Tower;
 
-/// <summary>Transient assembly workbench. No saved progress, world, run or rewards.</summary>
+/// <summary>Transient assembly workbench. Shares its session wallet with the standalone Belfry floor.</summary>
 public partial class TowerBoardView : Control
 {
     public event Action? CloseRequested;
+    public event Action? BelfryRequested;
+    public Button BelfryButton { get; } = new() { Name = "Belfry", Text = "Звонница  F7", Visible = false,
+        TooltipText = "Отдельный боевой этаж из трёх залов. Собранный маршрут останется на месте." };
+
+    public void ShowBelfryReward()
+    {
+        Report(TowerRefusal.None, "Звонница пройдена. Получено «Наложение» I ×1.");
+    }
     public TowerData? Data { get; private set; }
     public TowerAssembly? Assembly { get; private set; }
     public Wallet? Wallet { get; private set; }
@@ -25,9 +33,9 @@ public partial class TowerBoardView : Control
     private readonly List<Button> _floors = new();
     private readonly Dictionary<string, Button> _inventoryNodes = new(StringComparer.Ordinal);
     private readonly List<Button> _currencies = new();
-    private readonly GridContainer _activityGrid = new() { Name = "ActivityGrid", Columns = 4 };
+    private readonly GridContainer _activityGrid = new() { Name = "ActivityGrid", Columns = 3 };
     private readonly GridContainer _currencyGrid = new() { Name = "CurrencyGrid", Columns = 4 };
-    private readonly Label _inventoryInfo = new();
+    private readonly Label _inventoryInfo = new() { Name = "ActivityDescription" };
     private Button _install = null!;
     private Button _removeFloor = null!;
     private string? _selectedInventoryId;
@@ -84,10 +92,12 @@ public partial class TowerBoardView : Control
             for (int i = Data.Rules.Floors - 1; i >= 0; i--)
             {
                 int slot = i;
-                _floors.Insert(0, AddButton(_middle!, "", () => SelectFloor(slot)));
+                var floorButton = AddButton(_middle!, "", () => SelectFloor(slot));
+                floorButton.Name = "Floor_" + slot;
+                _floors.Insert(0, floorButton);
             }
             SwitchRank(1);
-            _status.Text = "Выберите экземпляр активности слева и этаж в центре, затем установите. Намазки применяются к выбранной цели. Игровые этажи ещё не реализованы.";
+            _status.Text = "Выберите активность слева и этаж в центре, затем установите активность. Намазки применяются к выбранной цели.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -98,8 +108,15 @@ public partial class TowerBoardView : Control
     public override void _Ready()
     {
         Build();
+        VisibilityChanged += PrepareBoard;
+        PrepareBoard();
+    }
+
+    private void PrepareBoard()
+    {
+        if (!IsVisibleInTree()) return;
+        BelfryButton.Visible = BelfryRequested != null;
         _close.GrabFocus();
-        VisibilityChanged += () => { if (IsVisibleInTree()) _close.GrabFocus(); };
     }
 
     private VBoxContainer? _left, _middle, _right;
@@ -113,6 +130,8 @@ public partial class TowerBoardView : Control
             option.ClipText = true;
         }
         Theme = CreateTheme();
+        // Godot confines Tab traversal and directional focus searches to this GUI root.
+        TopLevel = true;
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         MouseFilter = MouseFilterEnum.Stop;
         var background = new ColorRect { Color = new Color("0c1114"), MouseFilter = MouseFilterEnum.Ignore };
@@ -132,6 +151,8 @@ public partial class TowerBoardView : Control
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = MouseFilterEnum.Ignore });
         var title = Text(header, "БАШНЯ  /  Сборка маршрута");
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        BelfryButton.Pressed += () => BelfryRequested?.Invoke();
+        header.AddChild(BelfryButton);
         _close.Text = "Закрыть";
         TowerBoardArt.Decorate(_close, TowerBoardArt.Symbol("close"), 24);
         _close.CustomMinimumSize = new Vector2(120, 40);
@@ -155,8 +176,8 @@ public partial class TowerBoardView : Control
         _left.AddChild(_inventoryInfo);
         _inventoryInfo.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _install = AddButton(_left, "Установить на этаж 1", () => InstallSelectedActivity());
+        _install.Name = "InstallActivity";
         TowerBoardArt.Decorate(_install, TowerBoardArt.Symbol("confirm"), 24);
-        Text(_left, "Выбор ноды — цель намазки. Выбор этажа — цель намазки и место установки. Устанавливается один экземпляр; снятие возвращает его с намазками.");
         TowerBoardArt.Decorate(_shuffle, TowerBoardArt.Currency("shuffle"));
         _shuffle.CustomMinimumSize = new Vector2(0, 42);
         _shuffle.Name = "ShuffleInventory";
@@ -184,6 +205,7 @@ public partial class TowerBoardView : Control
         _wholeTower = AddButton(_middle, "Вся башня · цель расходника", () => SelectFloor(null));
         TowerBoardArt.Decorate(_wholeTower, TowerBoardArt.Symbol("tower"));
         _removeFloor = AddButton(_middle, "Снять выбранный этаж", () => RemoveSelectedActivity());
+        _removeFloor.Name = "RemoveActivity";
         Text(_right, "ИНВЕНТАРЬ НАМАЗОК");
         _right.AddChild(_currencyGrid);
         _right.AddChild(_details);
@@ -303,7 +325,7 @@ public partial class TowerBoardView : Control
         return button;
     }
 
-    private static Button AddInventoryNode(GridContainer grid, Texture2D? icon, Action action)
+    private static Button AddInventoryNode(GridContainer grid, Texture2D? icon, Action action, string? activityName = null)
     {
         var button = AddButton(grid, "", action);
         button.CustomMinimumSize = new Vector2(64, 64);
@@ -327,6 +349,27 @@ public partial class TowerBoardView : Control
         button.AddChild(rank);
         rank.Position = new Vector2(5, 3);
         rank.AddThemeFontSizeOverride("font_size", 12);
+        if (activityName != null)
+        {
+            button.CustomMinimumSize = new Vector2(84, 82);
+            button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            image.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterTop);
+            image.OffsetLeft = -16;
+            image.OffsetRight = 16;
+            image.OffsetTop = 8;
+            image.OffsetBottom = 40;
+            count.VerticalAlignment = VerticalAlignment.Top;
+            var caption = Text(button, activityName);
+            caption.Name = "Type";
+            caption.HorizontalAlignment = HorizontalAlignment.Center;
+            caption.VerticalAlignment = VerticalAlignment.Center;
+            caption.AddThemeFontSizeOverride("font_size", 13);
+            caption.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            caption.OffsetLeft = 4;
+            caption.OffsetRight = -4;
+            caption.OffsetTop = 40;
+            caption.OffsetBottom = -4;
+        }
         return button;
     }
 
@@ -367,17 +410,15 @@ public partial class TowerBoardView : Control
         return result;
     }
 
-    private void DescribeActivity(string groupId)
+    private static string ActivityObjective(string typeId) => typeId switch
     {
-        if (Data == null || Inventory == null || Assembly == null) return;
-        var group = Inventory.Groups(Assembly.Spec.Rank).FirstOrDefault(g => g.Id == groupId);
-        if (group == null) return;
-        _inventoryInfo.Text = (groupId == _selectedInventoryId ? "Выбран: " : "Просмотр: ") +
-            $"{Data.FloorType(group.TypeId).Name} · ранг {group.Rank} · {group.Count} шт.\n" +
-            (group.EverModified ? "Отдельный экземпляр; не стакается после намазки." : "Стек одинаковых активностей; устанавливается 1 шт.") +
-            (group.Variant == null ? "" : "\nРазновидность: " + VariantName(group.Variant)) +
-            (group.Mods.Count == 0 ? "\nБез свойств." : "\n" + string.Join("\n", group.Mods.Select(m => $"{ModText(m)} · тир {m.Tier}")));
-    }
+        "timed_run" => "Очистите алтари до конца отсчёта, затем победите босса.",
+        "trial" => "Выполните задачу испытания: сопровождение, удержание, ритуал или рычаги.",
+        "clear" => "Истребите нужное число монстров на этаже.",
+        "waves" => "Отбейте все волны монстров на арене.",
+        "bosses" => "Победите всех боссов на этаже.",
+        _ => ""
+    };
 
     private void RefreshInventory()
     {
@@ -403,30 +444,37 @@ public partial class TowerBoardView : Control
             string id = group.Id;
             if (!_inventoryNodes.TryGetValue(id, out var button))
             {
-                button = AddInventoryNode(_activityGrid, TowerBoardArt.Activity(group.TypeId), () => SelectInventory(id));
+                button = AddInventoryNode(_activityGrid, TowerBoardArt.Activity(group.TypeId), () => SelectInventory(id), Data.FloorType(group.TypeId).Name);
                 button.Name = "Activity_" + id.Replace(':', '_');
-                button.FocusEntered += () => DescribeActivity(id);
-                button.MouseEntered += () => DescribeActivity(id);
                 _inventoryNodes.Add(id, button);
             }
             button.GetNode<Label>("Count").Text = group.Count.ToString();
             button.GetNode<Label>("Rank").Text = "Р" + group.Rank;
-            button.TooltipText = $"{Data.FloorType(group.TypeId).Name} · ранг {group.Rank} · {group.Count} шт.\n" +
-                (group.EverModified ? "Отдельный экземпляр с историей намазок." : "Выбрать стек как цель намазки; установка переносит 1 шт.");
-            button.AccessibilityName = $"{Data.FloorType(group.TypeId).Name}, ранг {group.Rank}, {group.Count} шт.";
+            button.TooltipText = $"{Data.FloorType(group.TypeId).Name} · ранг {group.Rank} · {group.Count} шт.\n" + ActivityObjective(group.TypeId);
+            button.AccessibilityName = (id == _selectedInventoryId ? "Выбрано. " : "") + $"{Data.FloorType(group.TypeId).Name}, ранг {group.Rank}, {group.Count} шт.";
             button.AccessibilityDescription = button.TooltipText;
             button.AddThemeStyleboxOverride("normal", TowerBoardArt.Card(id == _selectedInventoryId));
             button.AddThemeStyleboxOverride("hover", TowerBoardArt.Card(id == _selectedInventoryId));
         }
-        if (_selectedInventoryId != null) DescribeActivity(_selectedInventoryId);
+        var selectedGroup = groups.FirstOrDefault(g => g.Id == _selectedInventoryId);
+        if (selectedGroup != null)
+        {
+            _inventoryInfo.Text = $"Выбрано: {Data.FloorType(selectedGroup.TypeId).Name} · ранг {selectedGroup.Rank} · {selectedGroup.Count} шт.\n" +
+                ActivityObjective(selectedGroup.TypeId) +
+                (selectedGroup.Variant == null ? "" : "\nРазновидность: " + VariantName(selectedGroup.Variant)) +
+                (selectedGroup.EverModified ? "\nОтдельный экземпляр после намазки." : "") +
+                (selectedGroup.Mods.Count == 0 ? "\nБез свойств." : "\n" + string.Join("\n", selectedGroup.Mods.Select(m => $"{ModText(m)} · тир {m.Tier}")));
+        }
         else _inventoryInfo.Text = groups.Count == 0 ? "В этом ранге нет свободных активностей. Снимите этаж, чтобы вернуть экземпляр." :
-            "Выберите ноду активности. Число снизу — количество, Р — ранг. Намазка выделяет один экземпляр в отдельную ноду.";
+            "Выберите активность для установки или намазки.";
         bool installHadFocus = _install.HasFocus();
         bool removeHadFocus = _removeFloor.HasFocus();
-        _install.Text = SelectedFloor is int slot ? $"Установить на этаж {slot + 1}" : "Выберите этаж в центре";
-        _install.Disabled = SelectedFloor == null || SelectedGroup() == null;
-        _removeFloor.Text = SelectedFloor is int destination ? $"Снять активность этажа {destination + 1}" : "Выберите этаж для снятия";
+        _install.Text = SelectedFloor is not int slot ? "Для установки выберите этаж" : selectedGroup == null
+            ? "Для установки выберите активность" : $"Установить на этаж {slot + 1}";
+        _install.Disabled = SelectedFloor == null || selectedGroup == null;
         _removeFloor.Disabled = SelectedFloor is not int selected || Assembly.Spec.Floors[selected].TypeId == null;
+        _removeFloor.Text = SelectedFloor is not int destination ? "Для снятия выберите этаж" : _removeFloor.Disabled
+            ? $"Этаж {destination + 1} пуст" : $"Снять активность этажа {destination + 1}";
         if ((restoreFocus || installHadFocus && _install.Disabled || removeHadFocus && _removeFloor.Disabled) && IsInsideTree())
         {
             if (_selectedInventoryId != null && _inventoryNodes.TryGetValue(_selectedInventoryId, out var selectedNode)) selectedNode.GrabFocus();
@@ -526,8 +574,7 @@ public partial class TowerBoardView : Control
 
     private void Report(TowerRefusal result, string success = "Готово")
     {
-        _status.Text = (result == TowerRefusal.None ? success : TowerTexts.Refusal(result)) +
-            " Игровые этажи ещё не реализованы; забег и награды не создаются.";
+        _status.Text = result == TowerRefusal.None ? success : TowerTexts.Refusal(result);
         Refresh();
     }
 
