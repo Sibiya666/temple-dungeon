@@ -64,10 +64,10 @@ internal sealed class CombatEngine
     /// (no kill event, no on-kill effects, ailments stay). Damage is accounted as usual.</param>
     /// <param name="damageKeep">0 (the simulator): damage events are only summed into the result's mitigation totals; otherwise
     /// they are also queued for <see cref="Damage"/>.Drain, keeping this many undrained ones (see <see cref="DamageFeed"/>).</param>
-    /// <param name="lifePerTarget">Replaces the dummy's life per target (before G(level)); null keeps the data's value.</param>
+    /// <param name="absoluteLife">Exact life per target. By default the preset's value is scaled by G(level).</param>
     public CombatEngine(GameData data, MechanicRegistry mechanics, CompiledCharacter character, WeaponStub? weapon,
         IReadOnlyList<SkillRuntime> skills, DummyDefinition dummy, SimConfig config, bool infiniteLife, SimLog? log = null,
-        int damageKeep = 0, double? lifePerTarget = null)
+        int damageKeep = 0, double? absoluteLife = null)
     {
         _log = log ?? new SimLog();
         _defensive = config.DummyAttacks && dummy.Attack is { IntervalSec: > 0 };
@@ -81,7 +81,7 @@ internal sealed class CombatEngine
         _random = RandomSources.Create(config.Mode, config.Seed);
 
         var pack = config.PackSizeOverride ?? dummy.PackSize;
-        _s = new SimState(pack, (lifePerTarget ?? dummy.LifePerTarget) * Growth.Gear(character.Build.Level));
+        _s = new SimState(pack, absoluteLife ?? dummy.LifePerTarget * Growth.Gear(character.Build.Level));
         foreach (var t in _s.Targets) t.FreezeDurationMultiplier = dummy.FreezeDurationMultiplier;
         _conditions = new SimConditionContext(_s);
         _ledger = new DamageLedger(pack);
@@ -181,7 +181,7 @@ internal sealed class CombatEngine
         var series = _series;
         if (_series[^1].Time < elapsed - Eps) series = new List<ResourceSample>(_series) { new(elapsed, _s.Resource, _s.Life) };
 
-        var defense = _defensive
+        var defense = _defensive || _attacksReceived > 0
             ? new DefenseTotals(_attacksReceived, _attacksDodged, new SortedDictionary<DamageType, double>(_incoming),
                 _mitigatedByArmor, _mitigatedByResist, _lifeRegenerated)
             : null;
@@ -403,16 +403,29 @@ internal sealed class CombatEngine
             var at = _nextAttack;
             _nextAttack += attack.IntervalSec;
             if (!_s.IsAlive(0) || _s.Targets[0].IsFrozen) continue;
-            if (ReceiveAttack(attack, at)) return at;
+            if (ReceiveAttack(attack, at, Growth.Gear(_character.Build.Level))) return at;
         }
         return null;
     }
 
+    /// <summary>The scene schedules this contact. It can miss if the attacker was frozen or killed during the wind-up.</summary>
+    public void EnemyStrike(double damage)
+    {
+        if (_over || !_s.IsAlive(0) || _s.Targets[0].IsFrozen) return;
+        var hit = new DummyAttack(new Dictionary<DamageType, double> { [DamageType.Physical] = damage }, 0);
+        var at = Time;
+        var lethal = ReceiveAttack(hit, at, 1);
+        // Contact happens between steps, possibly on a boundary already sampled by Step.
+        if (Math.Abs(_series[^1].Time - at) <= Eps) _series[^1] = _series[^1] with { Life = _s.Life };
+        if (!lethal) return;
+        _timeToDeath = _elapsed = at;
+        _over = true;
+    }
+
     /// <summary>One dummy hit: dodge first, then per-type mitigation. Returns true when the character dies.</summary>
-    private bool ReceiveAttack(DummyAttack attack, double at)
+    private bool ReceiveAttack(DummyAttack attack, double at, double gear)
     {
         var ev = _procs.Evaluator;
-        var gear = Growth.Gear(_character.Build.Level);
 
         var dodge = ev.Evaluate("dodge_chance", default, _conditions).Value;
         var dodgeMax = ev.Evaluate("dodge_chance_max", default, _conditions).Value;

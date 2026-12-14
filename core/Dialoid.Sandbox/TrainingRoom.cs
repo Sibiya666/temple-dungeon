@@ -40,6 +40,7 @@ public sealed class TrainingRoom
     private readonly CombatLog _log;
     private readonly List<FightSegment> _segments = new();
     private LiveFight? _fight;
+    private double? _encounterLife;
     private Build _build = new();
     // Player slot (index, 1-based) → the fight's slot (1-based among the filled ones), 0 for an empty slot; and back.
     // Taken together with the fight's build at the restart.
@@ -73,6 +74,9 @@ public sealed class TrainingRoom
 
     /// <summary>A fight is going on (false for an illegal build or an unknown dummy).</summary>
     public bool Running => _fight != null;
+
+    /// <summary>Changes on every rebuild, including a reset with the same seed and build.</summary>
+    public int FightRevision { get; private set; }
 
     /// <summary>Why no fight is going on; empty while <see cref="Running"/>.</summary>
     public IReadOnlyList<RuleViolation> Violations => _violations;
@@ -154,8 +158,32 @@ public sealed class TrainingRoom
     /// <summary>Choose a dummy preset; restarts the fight and closes the segment (spec 6.4).</summary>
     public void SetDummy(string dummyId)
     {
+        _encounterLife = null;
         DummyId = dummyId;
         Restart(Texts.DummyChangedRestart(BreakdownText.DummyName(_session.Data, dummyId)));
+    }
+
+    /// <summary>A fresh fight with a single mortal enemy, retaining the preset's defenses across build edits.</summary>
+    public void StartEncounter(string dummyId, double life)
+    {
+        _encounterLife = life;
+        DummyId = dummyId;
+        Restart("Начало боя");
+    }
+
+    /// <summary>One physical contact in an encounter. Health and the log update immediately, even on a lethal hit.</summary>
+    public void EnemyStrike(double damage)
+    {
+        if (_encounterLife == null || _fight is not { IsOver: false } fight) return;
+        var before = fight.State.Life;
+        fight.EnemyStrike(damage);
+        var events = fight.DrainEvents();
+        if (events.Count == 0) return;
+        var now = fight.State.Time;
+        _log.System(now, $"Удар противника · потеря здоровья {before - fight.State.Life:0.##}");
+        _log.Step(Current, now, events.Where(e => e.Kind != "dummy_attack").ToArray(), []);
+        if (fight.IsOver) CloseCurrent();
+        Updated?.Invoke();
     }
 
     /// <summary>Choose the random mode and seed; restarts the fight.</summary>
@@ -172,14 +200,14 @@ public sealed class TrainingRoom
     /// </summary>
     public void Advance(double realDt)
     {
-        if (_fight == null || !(realDt > 0) || double.IsInfinity(realDt)) return;
+        if (_fight == null || _fight.IsOver || !(realDt > 0) || double.IsInfinity(realDt)) return;
         _pendingDt += realDt;
         var due = Math.Floor(_pendingDt / LiveFight.StepSec + Eps);
         var steps = (int)Math.Min(MaxCatchUpSteps, due);
         _pendingDt = due > MaxCatchUpSteps ? 0 : Math.Max(0, _pendingDt - steps * LiveFight.StepSec);
         if (steps == 0) return;
 
-        for (var i = 0; i < steps; i++) Step(_fight);
+        for (var i = 0; i < steps && !_fight.IsOver; i++) Step(_fight);
         Updated?.Invoke();
     }
 
@@ -249,7 +277,7 @@ public sealed class TrainingRoom
     // Null when the reach rule lets the press through to the fight.
     private PressResult? Reach(int slot, double distanceMeters, bool targetOnScreen)
     {
-        if (_fight == null) return new PressResult(false, false, PressRefusal.FightOver, null);
+        if (_fight == null || _fight.IsOver) return new PressResult(false, false, PressRefusal.FightOver, null);
         if (CompiledTags(slot) is not { } tags) return null; // empty slot (player slot, mapped): the fight refuses it
         var why = ReachRules.Check(tags, distanceMeters, targetOnScreen);
         return why == PressRefusal.None ? null : new PressResult(false, false, why, null);
@@ -257,13 +285,14 @@ public sealed class TrainingRoom
 
     private void Restart(string? line)
     {
+        FightRevision++;
         CloseCurrent();
         _revision = _session.Revision;
         _steps = 0;
         _pendingDt = 0;
         _build = _session.Build; // held and queued keys die with the old fight
         _fight = LiveFight.Start(_session.Data, MechanicRegistry.Default, _build,
-            new LiveFightConfig(DummyId, Mode, Seed), out var violations);
+            new LiveFightConfig(DummyId, Mode, Seed) { EncounterLife = _encounterLife }, out var violations);
         _violations = _fight == null ? violations : Array.Empty<RuleViolation>();
         MapSlots();
         var cls = _session.Data.Classes.GetValueOrDefault(_build.ClassId);
@@ -295,7 +324,7 @@ public sealed class TrainingRoom
         _log.Step(current, now, events, damage);
         Feed.Step(events, damage, SlotOfSkill);
 
-        if (current != null && now - current.End >= SegmentIdleSec - Eps) Close(current);
+        if (current != null && (fight.IsOver || now - current.End >= SegmentIdleSec - Eps)) Close(current);
     }
 
     private FightSegment Open(double start)

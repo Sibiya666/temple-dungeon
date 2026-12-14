@@ -9,10 +9,19 @@ using Dialoid.Game.Ui.Art;
 
 namespace Dialoid.Game.Ui.Tower;
 
-/// <summary>Transient assembly workbench. No saved progress, world, run or rewards.</summary>
+/// <summary>Transient assembly workbench sharing its session wallet with the standalone Belfry floor.</summary>
 public partial class TowerBoardView : Control
 {
     public event Action? CloseRequested;
+    public event Action? BelfryRequested;
+    public Button BelfryButton { get; } = new()
+    {
+        Name = "Belfry", Text = "Звонница  F7", Visible = false,
+        TooltipText = "Отдельный боевой этаж из трёх залов. Собранный маршрут останется на месте."
+    };
+
+    public void ShowBelfryReward() => Report(TowerRefusal.None, "Звонница пройдена. Получено «Наложение» I ×1.");
+
     public TowerData? Data { get; private set; }
     public TowerAssembly? Assembly { get; private set; }
     public Wallet? Wallet { get; private set; }
@@ -118,8 +127,15 @@ public partial class TowerBoardView : Control
     public override void _Ready()
     {
         Build();
+        VisibilityChanged += OnBoardShown;
+        OnBoardShown();
+    }
+
+    private void OnBoardShown()
+    {
+        if (!IsVisibleInTree()) return;
+        BelfryButton.Visible = BelfryRequested != null;
         _close.GrabFocus();
-        VisibilityChanged += () => { if (IsVisibleInTree()) _close.GrabFocus(); };
     }
 
     private void Build()

@@ -23,6 +23,12 @@ public partial class TopBar : PanelContainer
     private int _fontSize;
 
     public Button? TowerButton { get; private set; }
+    private Label _dummyCaption = null!;
+
+    public void ShowTrainingOptions(bool visible)
+    {
+        DummyOptions.Visible = _dummyCaption.Visible = visible;
+    }
 
     public void AddTowerButton(Action open)
     {
@@ -87,7 +93,7 @@ public partial class TopBar : PanelContainer
         row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
         if (session != null && currentDummy != null)
         {
-            row.AddChild(new Label { Text = "Манекен:", VerticalAlignment = VerticalAlignment.Center });
+            row.AddChild(_dummyCaption = new Label { Text = "Манекен:", VerticalAlignment = VerticalAlignment.Center });
             DummyOptions = new OptionButton { Name = "Dummy", FocusMode = FocusModeEnum.None, TooltipText = "Защита и здоровье манекена; смена начинает бой заново" };
             foreach (var (dummyId, dummy) in session.Data.Dummies)
             {

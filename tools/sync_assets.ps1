@@ -81,6 +81,11 @@ $copied = 0
 $expected = @{}
 foreach ($rel in $files.Keys) {
     $src = Join-Path $AssetsRoot $rel
+    # The authored Belfry models travel with the checkout, including when a
+    # separate DIALOID_ASSETS folder supplies the rest of the room.
+    if ($rel.StartsWith('belfry/') -and -not (Test-Path -LiteralPath $src -PathType Leaf)) {
+        $src = Join-Path (Join-Path $Root 'assets') $rel
+    }
     $dstRel = Normalize-Path $rel
     $dst = Join-Path $Vendor $dstRel
     if (-not (Test-Path -LiteralPath $src -PathType Leaf)) {
@@ -107,8 +112,8 @@ foreach ($rel in $files.Keys) {
 }
 
 # vendor/ mirrors the table: drop files whose source is gone. Kept next to a found file: its .import and the
-# textures Godot extracts from a found FBX (<name>_0.png and their .import).
-$keepPrefixes = @($expected.Keys | Where-Object { $_.EndsWith('.fbx') } | ForEach-Object { $_.Substring(0, $_.Length - 4) + '_' })
+# textures Godot extracts from a found FBX or GLB (<name>_0.png, <name>_NormalGL.png and their .import).
+$keepPrefixes = @($expected.Keys | Where-Object { $_.EndsWith('.fbx') -or $_.EndsWith('.glb') } | ForEach-Object { $_.Substring(0, $_.Length - 4) + '_' })
 $removed = 0
 foreach ($f in Get-ChildItem -LiteralPath $Vendor -Recurse -File) {
     $full = $f.FullName.ToLowerInvariant()

@@ -5,6 +5,7 @@ obj/
 .DS_Store
 TestResults/
 .superpowers/
+/scratch20/
 
 # local assets and 3D prototype, not in git (licenses)
 assets/
@@ -18,3 +19,10 @@ docs/superpowers/debug-scene-screenshots/review/
 # Local artbook render and Python verification intermediates.
 tmp/pdfs/
 __pycache__/
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*

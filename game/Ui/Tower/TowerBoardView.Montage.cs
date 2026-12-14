@@ -119,6 +119,11 @@ public partial class TowerBoardView
         _rank.AddThemeStyleboxOverride("normal", MontageSurface(.5f, padding: 4));
         header.AddChild(_rank);
         _rank.ItemSelected += index => { if (!_refreshing) SwitchRank(_rank.GetItemId((int)index)); };
+        BelfryButton.CustomMinimumSize = new Vector2(116, 28);
+        BelfryButton.AddThemeFontSizeOverride("font_size", 13);
+        BelfryButton.AddThemeStyleboxOverride("normal", MontageSurface(.5f, padding: 4));
+        BelfryButton.Pressed += () => BelfryRequested?.Invoke();
+        header.AddChild(BelfryButton);
         _close.Text = "×";
         _close.TooltipText = "Esc / F6 / B — закрыть";
         _close.AccessibilityName = "Закрыть Башню";
