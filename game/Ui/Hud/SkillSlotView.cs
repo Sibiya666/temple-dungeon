@@ -140,6 +140,8 @@ public partial class SkillSlotView : Control
         if (_key.Text != data.KeyText) _key.Text = data.KeyText;
         var empty = info == null && data.AssignedSkillId == null;
         _name.Text = info?.Name ?? data.AssignedName ?? "пусто";
+        // Full names remain available on hover. Never cover the portrait with a clipped word.
+        _name.Visible = _icon.Texture == null;
         if (_empty != empty) // a theme override relayouts: only when it changes
         {
             _empty = empty;

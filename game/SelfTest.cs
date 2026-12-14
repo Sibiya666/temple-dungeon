@@ -134,6 +134,16 @@ public sealed partial class SelfTest
             return steps;
         }
 
+        if (OS.GetCmdlineUserArgs().Contains("--belfry-models"))
+        {
+            steps.Add(new("belfry.models", BelfryModels));
+            return steps;
+        }
+        if (OS.GetCmdlineUserArgs().Contains("--belfry-test"))
+        {
+            steps.Add(new("belfry.route", BelfryRoute));
+            return steps;
+        }
         steps.AddRange(RoomSteps());
         steps.AddRange(TowerSteps());
         steps.Add(new("tower.reference", TowerReference));

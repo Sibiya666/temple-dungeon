@@ -74,6 +74,21 @@ public partial class CombatHud : Control
     public EffectRowView HeroDebuffs { get; private set; } = null!;
     public TargetPlateView TargetPlate { get; private set; } = null!;
 
+    private bool _belfry;
+
+    public void SetBelfryStyle(bool enabled)
+    {
+        if (_belfry == enabled) return;
+        _belfry = enabled;
+        _refusal.AddThemeFontSizeOverride("font_size", enabled ? 17 : 26);
+        // The skin mirrors Follow.Visible every frame. Suppress only the backing, keeping the
+        // layout, the two waterfall readings and the effect rows available to the player.
+        foreach (var panel in GetChildren().OfType<Art.RoomHudDecoration>())
+            if (panel.Follow == _column) panel.SelfModulate = enabled ? Colors.Transparent : Colors.White;
+        TargetPlate.SetBelfryStyle(enabled);
+        foreach (var slot in _slots) slot.StyleEmptySlot(enabled);
+    }
+
     /// <summary>The figure under a point of this control's screen, or null (set by the scene: it knows the room's camera).</summary>
     public Func<Vector2, int?>? FigureAt { get; set; }
 
@@ -293,7 +308,7 @@ public partial class CombatHud : Control
     /// <summary>The preset's name; on a pack with the log's numbering: «Рой · цель 3».</summary>
     public string PlateNameOf(int target)
     {
-        var name = BreakdownText.DummyName(_session.Data, _driver.Training.DummyId);
+        var name = _driver.Dummy.EncounterName ?? BreakdownText.DummyName(_session.Data, _driver.Training.DummyId);
         return _driver.Dummy.FigureCount > 1 ? $"{name} · цель {target + 1}" : name; // the log numbers targets from 1 (Texts.LogTarget)
     }
 
@@ -324,7 +339,11 @@ public partial class CombatHud : Control
     public void Refresh(double delta = 0)
     {
         if (_driver == null) return;
-        for (int i = 0; i < _slots.Count; i++) _slots[i].Show(SlotData(i + 1), delta);
+        for (int i = 0; i < _slots.Count; i++)
+        {
+            _slots[i].Show(SlotData(i + 1), delta);
+            if (_belfry) _slots[i].StyleEmptySlot(true);
+        }
         Resource.Show(ResourceData());
         var buffs = BuffData();
         HeroBuffs.Show(buffs);
@@ -333,7 +352,7 @@ public partial class CombatHud : Control
         HeroDebuffs.Show(debuffs);
 
         var dummy = _driver.Dummy;
-        var target = ChooseTarget(_gamepad, HoveredFigure(), dummy.RingTarget, dummy.FigureCount);
+        var target = ChooseTarget(_gamepad, HoveredFigure(), dummy.RingTarget, dummy.Visible ? dummy.FigureCount : 0);
         TargetPlate.Show(PlateData(target));
         PlacePlate(target);
         _driver.Numbers.KeepClear(); // numbers the plate just moved onto rise above it in this same frame
@@ -379,6 +398,12 @@ public partial class CombatHud : Control
         _refusal.Modulate = new Color(1, 1, 1, hero.RefusalAlpha);
         var size = _refusal.GetCombinedMinimumSize();
         _refusal.Size = size;
+        if (_belfry)
+        {
+            var screen = GetViewportRect().Size;
+            _refusal.Position = new((screen.X - size.X) / 2, screen.Y - ReservedHeight - size.Y - 4);
+            return;
+        }
         // Over the head; when that would touch the target plate (the hero beside the dummy), under the feet below the target ring;
         // at chest level (across the figures) only as the last resort.
         var plate = TargetPlate.Visible ? new Rect2(TargetPlate.Position, TargetPlate.Size).Grow(4) : new Rect2();
@@ -410,13 +435,13 @@ public partial class CombatHud : Control
             return;
         }
         var size = TargetPlate.GetCombinedMinimumSize();
-        var width = Mathf.Max(size.X, TargetPlateView.MinWidth);
+        var width = Mathf.Max(size.X, _belfry ? 206 : TargetPlateView.MinWidth);
         TargetPlate.Size = new Vector2(width, size.Y);
         // On a pack a small pale chevron over the plate's figure tells which one it is (UI review, task 14 round 1).
         var pack = dummy.FigureCount > 1;
         var lift = pack ? MarkerHeight + 2 : 0;
         // Never under the top bar (a far figure's head near the top edge): then the plate covers the head instead.
-        var y = p.Y - size.Y - lift;
+        var y = p.Y - size.Y - lift - (_belfry ? 16 : 0);
         var clamped = y < TopBar.Height + 4;
         TargetPlate.Position = new Vector2(p.X - width / 2, clamped ? TopBar.Height + 4 : y);
         _marker.Visible = pack && !clamped;

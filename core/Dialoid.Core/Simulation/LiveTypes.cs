@@ -2,12 +2,16 @@ using Dialoid.Core.Stats;
 
 namespace Dialoid.Core.Simulation;
 
-/// <summary>Settings of a live fight. The step is always <see cref="LiveFight.StepSec"/>; the dummy never attacks back.</summary>
+/// <summary>Settings of a live fight. The step is always <see cref="LiveFight.StepSec"/>.</summary>
 /// <param name="InfiniteLife">Targets never die (training room default, spec 6.2a): no kills, no on-kill effects, the fight never ends;
 /// a target brought to 0 life is refilled to its max. A preset immortal in the data gets the finite life of
 /// <see cref="LiveFight.ImmortalStandInDummyId"/> instead (owner decision 2026-10-30: a life bar that drops and refills, and
 /// "target below X %" behaves as on that preset).</param>
-public sealed record LiveFightConfig(string DummyId, SimMode Mode, int Seed = 1, int? PackSizeOverride = null, bool InfiniteLife = true);
+public sealed record LiveFightConfig(string DummyId, SimMode Mode, int Seed = 1, int? PackSizeOverride = null, bool InfiniteLife = true)
+{
+    /// <summary>Play one mortal enemy with this exact life and the preset's defenses. Overrides pack, respawn and infinite life.</summary>
+    public double? EncounterLife { get; init; }
+}
 
 /// <summary>Why a key press was not taken (spec 6.2c). <see cref="OutOfReach"/> (a melee skill too far from the dummy) and
 /// <see cref="TargetNotVisible"/> (a spell aimed at the dummy or the ground while the dummy is off the screen) are set by the
