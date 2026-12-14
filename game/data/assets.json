@@ -4,7 +4,10 @@
     "hero": { "file": "apostate/ronin/ronin-room.glb", "height": 1.85 },
     "zombie": { "file": "mixamo/characters/Skeletonzombie T Avelange.fbx", "height": 1.8 },
     "orc": { "file": "mixamo/characters/Warrok W Kurniawan.fbx", "height": 2.25 },
-    "boss": { "file": "mixamo/characters/Warrok W Kurniawan.fbx", "height": 3.15 }
+    "boss": { "file": "mixamo/characters/Warrok W Kurniawan.fbx", "height": 3.15 },
+    "rogach": { "file": "belfry/rogach.glb", "height": 2.25 },
+    "shaman": { "file": "belfry/shaman.glb", "height": 2.12 },
+    "warden": { "file": "belfry/warden.glb", "height": 3.55 }
   },
   "clips": {
     "hero_idle": { "file": "mixamo/anims/sword/sword and shield idle.fbx", "loop": true },

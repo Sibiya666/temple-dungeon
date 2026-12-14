@@ -178,6 +178,8 @@ public sealed class AssetLibrary
             root.InitModel(this, id, entry.Height, model, scale);
         }
         Style(root, hero);
+        if (!root.IsStub && id is ("warden" or "shaman" or "rogach"))
+            BelfryMotion.Install(root);
         return root;
     }
 
@@ -220,11 +222,18 @@ public sealed class AssetLibrary
                 continue;
             }
             if (character.IsStub || mesh.Mesh == null) continue;
+            // The guardian's bronze shell and emissive core have their own calibrated materials.
+            if (character.Id == "warden") continue;
             for (int s = 0; s < mesh.Mesh.GetSurfaceCount(); s++)
             {
                 if (mesh.GetActiveMaterial(s) is not StandardMaterial3D source) continue;
                 var dim = (StandardMaterial3D)source.Duplicate();
-                dim.AlbedoColor = source.AlbedoColor * EnemyDim;
+                dim.AlbedoColor = source.AlbedoColor * (character.Id switch
+                {
+                    "rogach" => new Color(0.90f, 0.83f, 0.77f),
+                    "shaman" => new Color(0.70f, 0.92f, 1f),
+                    _ => EnemyDim,
+                });
                 dim.EmissionEnabled = false;
                 mesh.SetSurfaceOverrideMaterial(s, dim);
             }
