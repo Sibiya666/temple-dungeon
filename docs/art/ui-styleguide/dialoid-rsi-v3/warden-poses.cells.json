@@ -1,0 +1,113 @@
+{
+  "cells": [
+    {
+      "blank": false,
+      "clipped": 0.0,
+      "col": 0,
+      "frame": 39,
+      "index": 0,
+      "label": "F039",
+      "mean_luma": 0.1413,
+      "near_black": 0.0048,
+      "rect": [
+        2,
+        2,
+        395,
+        395
+      ],
+      "row": 0,
+      "time": 0.95
+    },
+    {
+      "blank": false,
+      "clipped": 0.0,
+      "col": 1,
+      "frame": 150,
+      "index": 1,
+      "label": "F150",
+      "mean_luma": 0.1433,
+      "near_black": 0.0011,
+      "rect": [
+        399,
+        2,
+        395,
+        395
+      ],
+      "row": 0,
+      "time": 3.73
+    },
+    {
+      "blank": false,
+      "clipped": 0.0,
+      "col": 2,
+      "frame": 162,
+      "index": 2,
+      "label": "F162",
+      "mean_luma": 0.1425,
+      "near_black": 0.0011,
+      "rect": [
+        796,
+        2,
+        395,
+        395
+      ],
+      "row": 0,
+      "time": 4.03
+    },
+    {
+      "blank": false,
+      "clipped": 0.0,
+      "col": 0,
+      "frame": 175,
+      "index": 3,
+      "label": "F175",
+      "mean_luma": 0.1331,
+      "near_black": 0.0062,
+      "rect": [
+        2,
+        399,
+        395,
+        395
+      ],
+      "row": 1,
+      "time": 4.35
+    },
+    {
+      "blank": false,
+      "clipped": 0.0,
+      "col": 1,
+      "frame": 236,
+      "index": 4,
+      "label": "F236",
+      "mean_luma": 0.1445,
+      "near_black": 0.001,
+      "rect": [
+        399,
+        399,
+        395,
+        395
+      ],
+      "row": 1,
+      "time": 5.88
+    },
+    {
+      "blank": false,
+      "clipped": 0.0,
+      "col": 2,
+      "frame": 328,
+      "index": 5,
+      "label": "F328",
+      "mean_luma": 0.1348,
+      "near_black": 0.0075,
+      "rect": [
+        796,
+        399,
+        395,
+        395
+      ],
+      "row": 1,
+      "time": 8.18
+    }
+  ],
+  "sheet": "C:\\Users\\sibiya666\\Documents\\project\\dialoid/docs/art/ui-styleguide/dialoid-rsi-v3/warden-poses.png"
+}
