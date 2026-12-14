@@ -168,6 +168,7 @@ public sealed partial class SelfTest
         steps.Add(new("skills.icon-catalog", SkillsIconCatalog));
         steps.Add(new("skills.radial-graph", SkillsRadialGraph));
         steps.Add(new("skills.all-layouts", AllSkillTreeLayouts));
+        steps.Add(new("skills.reference", SkillsReference));
         if (mains.Count > 0)
         {
             var reference = mains.FirstOrDefault(m => m.Path.EndsWith("warrior_berserker_whirlwind.json", StringComparison.Ordinal)) ?? mains[0];

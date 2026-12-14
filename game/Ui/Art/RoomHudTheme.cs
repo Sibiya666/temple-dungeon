@@ -12,7 +12,33 @@ public static class RoomHudTheme
     public static readonly Color Stone = new("0c1114");
     private const string Root = "res://Ui/Art/";
 
+    // Reference-window vocabulary. Opt-in helpers: existing windows retain their geometry and theme.
+    public const int BodySize = 15;
+    public const int CaptionSize = 14;
+    public const int HeadingSize = 22;
+    public const int GroupGap = 12;
+    public const int ItemGap = 6;
     public static readonly Color MutedText = new("9baeb3");
+
+    public static Label Heading(string text, int size = HeadingSize)
+    {
+        var label = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        label.AddThemeFontSizeOverride("font_size", size);
+        label.AddThemeColorOverride("font_color", Parchment);
+        return label;
+    }
+
+    public static Theme ReferenceWindowTheme()
+    {
+        var theme = Create(WindowHost.WindowTheme());
+        theme.DefaultFontSize = BodySize;
+        theme.SetConstant("separation", "VBoxContainer", ItemGap);
+        theme.SetConstant("separation", "HBoxContainer", ItemGap);
+        theme.SetConstant("h_separation", "HFlowContainer", ItemGap);
+        theme.SetConstant("v_separation", "HFlowContainer", ItemGap);
+        return theme;
+    }
 
     /// <summary>Each call returns a separate mutable style; no component shares focus state.</summary>
     public static StyleBoxTexture Panel(float margin = 8) => Frame("stone-frame.svg", margin);
